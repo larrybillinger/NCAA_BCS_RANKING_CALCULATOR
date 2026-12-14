@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased — toward v0.12.0 (historical backtesting and calibration)
+
+### Evaluation / calibration metrics
+- Added calibration measurement to `ncaa_rankings.evaluation.metrics`: `reliability_bins` (a complete equal-width reliability table, empty bins included), `expected_calibration_error` (ECE, count-weighted) and `maximum_calibration_error` (MCE), plus a `ReliabilityBin` dataclass with a per-bin `gap`.
+- These extend the existing probabilistic metrics (`brier_score`, `log_loss`) over the same `(probability, outcome)` interface, giving the backtest/accuracy layer the calibration measures the historical-prediction roadmap calls for.
+- Added `tests/test_evaluation.py`: the evaluation package's first direct tests — known-answer coverage for accuracy, Brier, log-loss and the new calibration metrics (perfect-calibration, single-miscalibrated-bin, count-weighting vs worst-bin, empty-input nan, bin-edge handling).
+- No ranking or prediction formula changed; no production request path changed. Pure, deterministic functions.
+
+
 ## v0.11.2 — 2026-10-18
 
 ### Diagnostic export
