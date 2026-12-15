@@ -138,3 +138,47 @@ def test_bin_count_does_not_change_perfect_calibration():
     # any sensible bin count.
     for n in (2, 5, 10, 20):
         assert expected_calibration_error(data, n_bins=n) >= 0.0
+
+
+# --- input validation -------------------------------------------------------
+
+@pytest.mark.parametrize(
+    "bad_probability",
+    [1.5, -0.1, float("nan"), float("inf"), float("-inf")],
+)
+def test_probabilities_outside_unit_interval_are_rejected(bad_probability):
+    data = [(bad_probability, 1)]
+    for metric in (
+        brier_score,
+        log_loss,
+        reliability_bins,
+        expected_calibration_error,
+        maximum_calibration_error,
+    ):
+        with pytest.raises(ValueError, match="probability at index 0"):
+            metric(data)
+
+
+@pytest.mark.parametrize("bad_outcome", [2, -1, 0.5, None, "win"])
+def test_non_binary_outcomes_are_rejected(bad_outcome):
+    data = [(0.5, bad_outcome)]
+    for metric in (
+        brier_score,
+        log_loss,
+        reliability_bins,
+        expected_calibration_error,
+        maximum_calibration_error,
+    ):
+        with pytest.raises(ValueError, match="outcome at index 0"):
+            metric(data)
+
+
+def test_boolean_outcomes_are_accepted():
+    # True/False are the natural Python spelling of 1/0 and must not be rejected.
+    assert brier_score([(1.0, True), (0.0, False)]) == pytest.approx(0.0)
+    assert expected_calibration_error([(1.0, True), (0.0, False)]) == pytest.approx(0.0)
+
+
+def test_validation_reports_the_offending_index():
+    with pytest.raises(ValueError, match="index 2"):
+        brier_score([(0.1, 0), (0.2, 1), (3.0, 1)])

@@ -2,9 +2,39 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from dataclasses import dataclass
-from math import log
+from math import isfinite, log
 
 from .backtest import Prediction
+
+
+def _validated(
+    probabilities: Iterable[tuple[float, int]],
+) -> tuple[tuple[float, int], ...]:
+    """Return the pairs as ``(float, int)``, rejecting anything unusable.
+
+    Metrics are reported to people, so an unusable record must fail loudly
+    rather than be silently coerced: a probability outside [0, 1] (or NaN/inf)
+    would otherwise be clamped into an edge bin, and a non-binary outcome would
+    otherwise be read as "it happened" by a truthiness test.
+    """
+    values: list[tuple[float, int]] = []
+    for index, pair in enumerate(probabilities):
+        probability, outcome = pair
+        probability = float(probability)
+        if not isfinite(probability) or not 0.0 <= probability <= 1.0:
+            raise ValueError(
+                f"probability at index {index} must be a finite value in [0, 1], got {probability!r}"
+            )
+        # `True`/`False` compare equal to 1/0, so this accepts bools too, while
+        # rejecting 2, 0.5, None and other non-binary values.
+        if outcome in (0, 1):
+            outcome = int(outcome)
+        else:
+            raise ValueError(
+                f"outcome at index {index} must be 0 or 1, got {outcome!r}"
+            )
+        values.append((probability, outcome))
+    return tuple(values)
 
 
 def accuracy(predictions: Iterable[Prediction]) -> float:
@@ -15,14 +45,14 @@ def accuracy(predictions: Iterable[Prediction]) -> float:
 
 
 def brier_score(probabilities: Iterable[tuple[float, int]]) -> float:
-    values = tuple(probabilities)
+    values = _validated(probabilities)
     if not values:
         return float("nan")
     return sum((p - y) ** 2 for p, y in values) / len(values)
 
 
 def log_loss(probabilities: Iterable[tuple[float, int]], eps: float = 1e-15) -> float:
-    values = tuple(probabilities)
+    values = _validated(probabilities)
     if not values:
         return float("nan")
     total = 0.0
@@ -59,8 +89,8 @@ class ReliabilityBin:
 
 
 def _bin_index(probability: float, n_bins: int) -> int:
-    # Clamp so floating error and out-of-range inputs still land in a real bin;
-    # the final bin owns p == 1.0.
+    # Inputs are validated to [0, 1] before this point; the final bin owns
+    # p == 1.0 and the guards below only absorb float-edge values.
     if probability <= 0.0:
         return 0
     if probability >= 1.0:
@@ -79,14 +109,15 @@ def reliability_bins(
     """
     if n_bins < 1:
         raise ValueError("n_bins must be at least 1")
+    values = _validated(probabilities)
     width = 1.0 / n_bins
     sums = [0.0] * n_bins
     hits = [0] * n_bins
     counts = [0] * n_bins
-    for probability, outcome in probabilities:
+    for probability, outcome in values:
         index = _bin_index(probability, n_bins)
         sums[index] += probability
-        hits[index] += 1 if outcome else 0
+        hits[index] += outcome
         counts[index] += 1
     bins: list[ReliabilityBin] = []
     for index in range(n_bins):
@@ -117,7 +148,7 @@ def expected_calibration_error(
     0.0 is perfect calibration; higher is worse. ``nan`` when there are no
     predictions.
     """
-    values = tuple(probabilities)
+    values = _validated(probabilities)
     if not values:
         return float("nan")
     total = 0.0
@@ -134,7 +165,7 @@ def maximum_calibration_error(
 
     ``nan`` when there are no predictions.
     """
-    values = tuple(probabilities)
+    values = _validated(probabilities)
     if not values:
         return float("nan")
     gaps = [b.gap for b in reliability_bins(values, n_bins) if b.count]
